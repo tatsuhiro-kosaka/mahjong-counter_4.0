@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>麻雀カウンター ver3.1</title>
+<style>
+  :root { --bg:#f7f7f8; --card:#ffffff; --ink:#111; --muted:#666; --accent:#4f46e5; --danger:#dc2626; --ok:#059669; --warn:#d97706; }
+  html,body{margin:0;height:100%;font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:var(--ink); background:var(--bg);} 
+  .wrap{max-width:900px;margin:0 auto;padding:16px;}
+  .card{background:var(--card); border:1px solid #e5e7eb; border-radius:16px; box-shadow:0 2px 8px rgba(0,0,0,.04); padding:16px;}
+  h1{font-size:22px;margin:0 0 6px;}
+  .topbar,.left-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+  .sel{appearance:none;-webkit-appearance:none;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:0 12px;height:40px;line-height:40px;font-size:16px;}
+  .btn{padding:8px 14px;border-radius:12px;border:1px solid #d1d5db;background:#f3f4f6;font-weight:600;cursor:pointer;font-size:14px;flex:1;text-align:center;}
+  .btn:active{transform:translateY(1px)}
+  .top-actions,.buttons{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px;width:100%;}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;}
+  .kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;}
+  .kpi .box{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px;text-align:center;}
+  .kpi .label{font-size:12px;color:#667085}
+  .kpi .value{font-size:18px;font-weight:800}
+  .log{margin-top:20px;max-height:300px;overflow:auto;font-size:14px;word-break:break-word;}
+
+  .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.35);z-index:9999;}
+  #m-simple-progress{z-index:10001;} 
+  .panel{position:relative;width: calc(100vw - 32px); max-width: 420px;background:#fff;border-radius:16px;border:1px solid #e5e7eb;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.2)}
+  .panel .row{display:flex;align-items:center;gap:10px;flex-wrap:nowrap}
+  .panel label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+  .panel select{width:88px;flex:0 0 auto}
+  .panel input[type="number"]{width:140px;flex:0 0 auto}
+  .panel textarea{width:100%;min-height:72px}
+  .panel .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap;}
+  .toggle {position:relative;width:50px;height:26px;background:#ddd;border-radius:20px;cursor:pointer;transition:background .3s;}
+  .toggle::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;background:white;border-radius:50%;transition:transform .3s;}
+  .toggle.active{background:orange;}
+  .toggle.active::after{transform:translateX(24px);}
+  .close-pill{position:absolute;top:10px;right:10px;width:28px;height:28px;border-radius:999px;border:1px solid #e5e7eb;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-weight:700;cursor:pointer}
+  .close-pill:active{transform:translateY(1px)}
+  @media(max-width:600px){
+    h1{font-size:18px}
+    .btn{font-size:13px;padding:6px 10px}
+    .sel{font-size:14px;height:36px}
+    .panel{padding:12px;width:95vw}
+  }
+
+/* --- iOS zoom prevention & mobile comfort --- */
+input, select { font-size:16px; }
+/* ensure the numeric field looks disabled but readable */
+#m-score-input[readonly] { background:#f9fafb; }
+
+
+/* --- modal comfy margins + iOS zoom guard --- */
+.panel{ border-radius:16px; }
+.panel input, .panel select, .panel button{ font-size:16px; }
+
+
+/* score row layout */
+#m-score .row input#m-score-input{ width:100%; max-width:100%; }
+
+
+/* keep modal buttons from stretching or overflowing */
+.modal .row .btn{ flex:0 0 auto; }
+#m-score-input{ flex:1; min-width:0; }
+
+
+/* 終局点数ボタンの色付け */
+.plus-btn{ background:#e6f0ff; color:#1e3a8a; border:1px solid #d2e3ff; }
+.minus-btn{ background:#fee2e2; color:#7f1d1d; border:1px solid #fecaca; }
+
+
+/* limit visible history to ~4 lines and make it look tappable */
+.log{ max-height: calc(1.45em * 4); overflow: hidden; position: relative; cursor: pointer; }
+.log.collapsed::after{ content:""; position:absolute; inset:auto 0 0 0; height:24px; 
+  background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,.9)); pointer-events:none; }
+
+
+.log.collapsed::after{ content:""; position:absolute; left:0; right:0; bottom:0; height:24px;
+  background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,.92)); pointer-events:none; }
+
+
+/* History preview: collapsed (4 lines) / expanded (full) */
+.log{ position: relative; cursor: pointer; }
+.log.collapsed{ max-height: calc(1.45em * 4); overflow: hidden; }
+.log.collapsed::after{ content:""; position:absolute; left:0; right:0; bottom:0; height:24px;
+  background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,.92)); pointer-events:none; }
+.log.expanded{ max-height: none; overflow: visible; }
+
+
+/* Expanded history should not show fade overlay */
+.log.expanded::after{ content:none !important; height:0 !important; background:none !important; }
+
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>麻雀カウンター</h1>
+      <div class="topbar">
+        <div class="left-controls">
+          <label>場風<select id="sel-bakaze" class="sel"><option value="東">東</option><option value="南">南</option><option value="西">西</option><option value="北">北</option></select></label>
+          <label><select id="sel-kyoku" class="sel"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select> 局</label>
+          <label><select id="sel-honba" class="sel"><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select> 本場</label>
+          <button class="btn" id="btn-next">次局</button>
+          <button class="btn" id="btn-renchan">連荘</button>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button class="btn" style="background:#fff7ed;border-color:#ffedd5;color:#d97706;" id="btn-riichi">リーチ</button>
+        <button class="btn" style="background:#fff7ed;border-color:#ffedd5;color:#d97706;" id="btn-furo">副露</button>
+      </div>
+
+      <div class="buttons">
+        <button class="btn" id="btn-tsumo" style="background:#e6fffa;border:1px solid #b8f2e6;color:#0f766e">ツモ</button>
+        <button class="btn" id="btn-ron" style="background:#e6fffa;border:1px solid #b8f2e6;color:#0f766e">ロン</button>
+        <button class="btn" id="btn-houjuu-shobu" style="background:#fef2f2;border-color:#fee2e2;color:#b91c1c">放銃（勝負）</button>
+        <button class="btn" id="btn-houjuu-miss" style="background:#fef2f2;border-color:#fee2e2;color:#dc2626">放銃（ミス）</button>
+        <button class="btn" id="btn-tajatsumo" style="background:#e6f0ff;border:1px solid #c8dbff;color:#1e3a8a">他家 和了</button>
+        <button class="btn" id="btn-ryukyoku" style="background:#e6f0ff;border:1px solid #c8dbff;color:#1e3a8a">流局</button>
+      </div>
+
+      <div class="row">
+        <button class="btn" id="btn-cancel">キャンセル</button>
+        <button class="btn" id="btn-reset">リセット</button>
+        <button class="btn" id="btn-end">終局</button>
+      </div>
+<div class="log collapsed"><ul id="log" style="margin:0;padding-left:1em"></ul></div>
+      <div class="row" id="history-actions" style="justify-content:flex-end;margin-top:6px"><span id="btn-history-full" style="color:#6b7280;text-decoration:underline;cursor:pointer;text-decoration:underline;cursor:pointer;">全履歴を見る</span><span id="btn-copy-history" style="margin-left:10px;color:#6b7280;text-decoration:underline;cursor:pointer;">全履歴コピー</span></div>
+    
+
+
+      <!-- リセット確認モーダル -->
+      <div id="confirm-reset" class="modal">
+        <div class="panel">
+          <button class="close-pill" id="reset-close">×</button>
+          <p style="font-size:16px;margin-bottom:16px">本当にリセットしますか？</p>
+          
+      <div class="actions">
+            <button class="btn btn-ok" id="reset-yes">はい</button>
+            <button class="btn" id="reset-no">いいえ</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 上部KPI -->
+      <div class="kpi" id="kpi">
+        <div class="box"><div class="label">総局数</div><div class="value" id="k-total">0</div></div>
+        <div class="box"><div class="label">和了数</div><div class="value" id="k-wins">0</div></div>
+        <div class="box"><div class="label">放銃数</div><div class="value" id="k-hojuu">0</div></div>
+        <div class="box"><div class="label">和了率</div><div class="value" id="k-winrate">0.0%</div></div>
+        <div class="box"><div class="label">ツモ率</div><div class="value" id="k-tsumo-rate">0.0%</div></div>
+        <div class="box"><div class="label">リーチ率</div><div class="value" id="k-riichi-rate">0.0%</div></div>
+        <div class="box"><div class="label">副露率</div><div class="value" id="k-furo-rate">0.0%</div></div>
+        <div class="box"><div class="label">平均打点</div><div class="value" id="k-avg-pts">-</div></div>
+        <div class="box"><div class="label">平均翻数</div><div class="value" id="k-avg-han">-</div></div>
+        <div class="box"><div class="label">放銃率</div><div class="value" id="k-hojuu-rate">0.0%</div></div>
+        <div class="box"><div class="label">ミス放銃率</div><div class="value" id="k-miss-rate">0.0%</div></div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid #e5e7eb;margin:14px 0" />
+      <!-- 下部KPI（終局集計） -->
+      <div id="summary">
+        <div class="kpi">
+          <div class="box"><div class="label">合計点数</div><div class="value" id="s-sum">0</div></div>
+          <div class="box"><div class="label">半荘数</div><div class="value" id="s-count">0</div></div>
+          <div class="box"><div class="label">平均着順</div><div class="value" id="s-avg">-</div></div>
+          <div class="box"><div class="label">連帯率</div><div class="value" id="s-rentai">0.0%</div></div>
+          <div class="box"><div class="label">1位率</div><div class="value" id="s-r1">0.0%</div></div>
+          <div class="box"><div class="label">2位率</div><div class="value" id="s-r2">0.0%</div></div>
+          <div class="box"><div class="label">飛び率</div><div class="value" id="s-tobi">0.0%</div></div>
+          <div class="box"><div class="label">3位率</div><div class="value" id="s-r3">0.0%</div></div>
+          <div class="box"><div class="label">4位率</div><div class="value" id="s-r4">0.0%</div></div>
+        </div>
+      </div>
+
+      <!-- 履歴（最下部） -->
+      
+
+    </div>
+  </div>
+
+  <!-- 点数入力モーダル（和了＆放銃） -->
+  <div class="modal" id="m-score">
+    <div class="panel">
+      <button class="close-pill" id="m-score-close">×</button>
+      <div class="row">
+        <label><select id="m-score-fu"></select> 符</label>
+        <label><select id="m-score-han"></select> 翻</label>
+        </div>
+      <div class="row"><label>点数</label></div>
+      <div class="row" style="gap:8px;align-items:center;">
+        <input id="m-score-input" type="number" step="100" min="0" inputmode="none" readonly tabindex="-1" autocomplete="off">
+        <button type="button" id="m-score-edit" class="btn" style="padding:4px 8px;min-width:auto">手入力</button>
+      </div>
+      <div class="row" style="align-items:center;">
+        <span>親</span>
+        <div id="toggle-oya" class="toggle"></div>
+      </div>
+      <div class="row">
+        <textarea id="m-score-note" placeholder="メモ"></textarea>
+      </div>
+      
+      <div class="actions">
+        <button class="btn" id="m-score-next">次局</button>
+        <button class="btn btn-ok" id="m-score-renchan">連荘</button>
+      </div></div>
+  </div>
+</div>
+  </div>
+
+  <!-- 終局モーダル（点数＆順位＋飛び） -->
+  <div class="modal" id="m-end">
+    <div class="panel">
+      <button class="close-pill" id="m-end-close">×</button>
+      <h2 style="margin:0 0 8px;font-size:18px">終局</h2>
+      <div class="row">
+        <label>点数 
+          <div style="display:flex;align-items:center;gap:8px;">
+            </div>
+        </label>
+      </div>
+      
+      <div id="end-score-panel" class="row" style="justify-content:center;gap:6px;">
+        <button class="btn plus-btn" id="end-plus10" style="min-width:56px">+10</button>
+        <button class="btn plus-btn" id="end-plus1"  style="min-width:48px">+1</button>
+        <span id="end-score-display" style="min-width:72px;text-align:center;font-size:18px;font-weight:600;;font-size:26px;font-weight:700;border:2px solid #000;border-radius:8px;padding:6px 10px;background:#fff">0</span>
+        <button class="btn minus-btn" id="end-minus1"  style="min-width:48px">-1</button>
+        <button class="btn minus-btn" id="end-minus10" style="min-width:56px">-10</button>
+      </div>
+<div class="row">
+        <label>順位 
+          <select id="end-place">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+          </select>
+        </label>
+      </div>
+      <div class="row" style="align-items:center;">
+        <span>飛び</span>
+        <div id="toggle-tobi" class="toggle"></div>
+      </div>
+      
+      <div class="actions">
+        <button class="btn btn-ok" id="m-end-ok">保存</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  // ===== 進行（次局／連荘）
+  const bakazeSelect=document.getElementById('sel-bakaze');
+  const kyokuSelect=document.getElementById('sel-kyoku');
+  const honbaSelect=document.getElementById('sel-honba');
+  function roundLabel(){ return `${bakazeSelect.value}${kyokuSelect.value}局${honbaSelect.value}本場`; }
+  function nextKyoku(){
+    let k=parseInt(kyokuSelect.value);
+    if(k<4){kyokuSelect.value=k+1;} else { kyokuSelect.value=1; const bk=['東','南','西','北']; let idx=bk.indexOf(bakazeSelect.value); bakazeSelect.value = bk[(idx+1)%bk.length]; }
+    honbaSelect.value=0;
+  }
+  // 次局（本場保持バージョン）
+  function nextKyokuKeepHonba(){
+    let k=parseInt(kyokuSelect.value);
+    if(k<4){kyokuSelect.value=k+1;} else {
+      kyokuSelect.value=1;
+      const bk=['東','南','西','北'];
+      const idx=bk.indexOf(bakazeSelect.value);
+      bakazeSelect.value = bk[(idx+1)%bk.length];
+    }
+    // ★本場はリセットしない
+  }
+
+  function renchan(){ let h=parseInt(honbaSelect.value); if(h<99) honbaSelect.value=h+1; }
+  document.getElementById('btn-next').onclick=nextKyoku;
+  document.getElementById('btn-renchan').onclick=renchan;
+
+  // ===== 集計状態
+  const state={ total:0, wins:0, tsumo:0, hojuu:0, miss:0, riichi:0, furo:0, sumPts:0, sumHan:0, actions:[] };
+  const logEl=document.getElementById('log');
+  function pct(n,d){ return d? ((n*100/d).toFixed(1)+'%') : '0.0%'; }
+  function k(id,val){ const el=document.getElementById(id); if(el) el.textContent=val; }
+  function renderKPI(){
+    k('k-total',state.total);
+    k('k-wins',state.wins);
+    k('k-hojuu',state.hojuu);
+    k('k-winrate',pct(state.wins,state.total));
+    k('k-tsumo-rate',pct(state.tsumo,state.total));
+    k('k-riichi-rate',pct(state.riichi,state.total));
+    k('k-furo-rate',pct(state.furo,state.total));
+    k('k-hojuu-rate',pct(state.hojuu,state.total));
+    k('k-miss-rate',pct(state.miss,state.total));
+    const avgPts = state.wins? Math.round(state.sumPts/state.wins) : '-';
+    const avgHan = state.wins? (state.sumHan/state.wins).toFixed(2) : '-';
+    k('k-avg-pts', avgPts);
+    k('k-avg-han', avgHan);
+  }
+  function pushLog(text){ const li=document.createElement('li'); li.textContent=text; logEl.prepend(li); }
+
+  // ===== 点数入力モーダル
+  const modal = document.getElementById('m-score');
+  const fuSel = document.getElementById('m-score-fu');
+  const hanSel = document.getElementById('m-score-han');
+  const scoreInput = document.getElementById('m-score-input');
+
+  // --- 手入力モード切替（デフォルトはreadonlyでフォーカスしない/ズームしない）
+  const scoreEditBtn = document.getElementById('m-score-edit');
+  function enableManualScore(){
+    scoreInput.removeAttribute('readonly');
+    scoreInput.setAttribute('inputmode','numeric');
+    try{ scoreInput.focus(); }catch(e){}
+  }
+  function disableManualScore(){
+    scoreInput.setAttribute('readonly','');
+    scoreInput.setAttribute('inputmode','none');
+    try{ scoreInput.blur(); }catch(e){}
+  }
+  if(scoreEditBtn){
+    scoreEditBtn.addEventListener('click', enableManualScore);
+  }
+  // 入力欄自体をタップしても編集可能に（初回だけreadonly解除）
+  scoreInput.addEventListener('click', function(){
+    if(scoreInput.hasAttribute('readonly')) enableManualScore();
+  });
+
+  const noteInput = document.getElementById('m-score-note');
+  const toggleOya = document.getElementById('toggle-oya');
+  let oya=false; let pendingAction=null; // 'tsumo'|'ron'|'hojuu-shobu'|'hojuu-miss'
+
+  ;[20,25,30,40,50,60,70,80,90,100,110].forEach(v=>{
+    const o=document.createElement('option'); o.value=v; o.textContent=v; fuSel.appendChild(o); if(v===30)o.selected=true;
+  });
+  for(let i=1;i<=13;i++){ const o=document.createElement('option'); o.value=i; o.textContent=i; hanSel.appendChild(o); }
+  ['change','input'].forEach(ev=>{ fuSel.addEventListener(ev, updateScore); hanSel.addEventListener(ev, updateScore); });
+
+  toggleOya.addEventListener('click',()=>{ oya=!oya; toggleOya.classList.toggle('active',oya); updateScore(); });
+  function openScore(kind){
+    // reset defaults each open
+    try{ fuSel.value = '30'; }catch(e){}
+    try{ hanSel.value = '1'; }catch(e){}
+    try{ updateScore(); }catch(e){}
+ pendingAction=kind; modal.style.display='flex'; updateScore(); if(document.activeElement) try{document.activeElement.blur();}catch(e){}; }
+  function closeScore(){ modal.style.display='none'; }
+  // 退出時に手入力モードを解除しておく
+  disableManualScore && disableManualScore();
+
+
+  function calculateScore(fu,han,oya){
+    if(han>=13) return oya?48000:32000; // 役満
+    if(han>=11) return oya?36000:24000; // 三倍満
+    if(han>=8)  return oya?24000:16000; // 倍満
+    if(han>=6)  return oya?18000:12000; // 跳満
+    if((han===4&&fu===30)||(han===3&&fu===60)) return oya?12000:8000; // 切り上げ満貫（30符4翻 / 60符3翻）
+    const base = fu * Math.pow(2, han + 2);
+    if(base >= 2000) return oya?12000:8000; // 満貫
+    const mult = oya?6:4; const raw = base*mult; return Math.ceil(raw/100)*100; // 100点切上げ
+  }
+  function updateScore(){ const fu=+fuSel.value; const han=+hanSel.value; const val=calculateScore(fu,han,oya); if(!Number.isNaN(val)) scoreInput.value=val; }
+
+  var _mScoreOk = document.getElementById('m-score-ok'); if(_mScoreOk){ _mScoreOk.onclick=()=>{
+    const pts = parseInt(scoreInput.value)||0; const han = parseInt(hanSel.value)||0; const fu = parseInt(fuSel.value)||0; const note=(noteInput.value||'').trim();
+    commitOutcome(pendingAction,{pts,han,fu,oya,note}); closeScore(); noteInput.value='';
+  }; }
+  document.getElementById('m-score-close').onclick=()=>{ closeScore(); };
+  // === スコアモーダルの進行ボタン ===
+  function finalizeScoreAndProceed(proceedType){
+    const pts = parseInt(scoreInput.value)||0; 
+    const han = parseInt(hanSel.value)||0; 
+    const fu  = parseInt(fuSel.value)||0; 
+    const note=(noteInput.value||'').trim();
+    commitOutcome(pendingAction,{pts,han,fu,oya,note});
+    closeScore(); noteInput.value='';
+    // 進行
+    if(proceedType==='next'){ nextKyoku(); }
+    else if(proceedType==='renchan'){ renchan(); }
+  }
+  const btnScoreNext   = document.getElementById('m-score-next');
+  const btnScoreRenchan= document.getElementById('m-score-renchan');
+  if(btnScoreNext){   btnScoreNext.addEventListener('click', ()=>finalizeScoreAndProceed('next')); }
+  if(btnScoreRenchan){btnScoreRenchan.addEventListener('click', ()=>finalizeScoreAndProceed('renchan')); }
+
+  // === シンプル進行モーダル（他家和了／流局） ===
+  let simpleModal=null, simpleTitle=null, simpleActions=null, simpleClose=null;
+function ensureSimpleRefs(){
+  if(!simpleModal){ simpleModal=document.getElementById('m-simple-progress'); }
+  if(!simpleTitle){ simpleTitle=document.getElementById('m-simple-title'); }
+  if(!simpleActions){ simpleActions=document.getElementById('m-simple-actions'); }
+  if(!simpleClose){ simpleClose=document.getElementById('m-simple-close'); if(simpleClose){ simpleClose.addEventListener('click', ()=>{ if(simpleModal){ simpleModal.style.display='none'; }}); } }
+}
+let simplePendingKind = null; // 'tajatsumo' or 'ryukyoku'
+
+  function openSimple(kind){ try{ document.getElementById('m-score').style.display='none'; }catch(e){} ensureSimpleRefs();
+    simplePendingKind = kind;
+    // タイトルとボタン構成を更新
+    simpleActions.innerHTML = '';
+    if(kind==='tajatsumo'){
+      simpleTitle.textContent = '他家 和了 - 進行';
+      // 「次局」「連荘」
+      const b1=document.createElement('button'); b1.className='btn'; b1.textContent='次局';
+      const b2=document.createElement('button'); b2.className='btn btn-ok'; b2.textContent='連荘';
+      b1.onclick=()=>{ commitOutcome('tajatsumo',{}); nextKyoku(); simpleModal.style.display='none'; };
+      b2.onclick=()=>{ commitOutcome('tajatsumo',{}); renchan(); simpleModal.style.display='none'; };
+      simpleActions.appendChild(b1); simpleActions.appendChild(b2);
+    }else if(kind==='ryukyoku'){
+      simpleTitle.textContent = '流局 - 進行';
+      // 「次局」「連荘」「本場継続流れ」
+      const b1=document.createElement('button'); b1.className='btn'; b1.textContent='次局';
+      const b2=document.createElement('button'); b2.className='btn btn-ok'; b2.textContent='連荘';
+      const b3=document.createElement('button'); b3.className='btn'; b3.textContent='本場継続流れ';
+      b1.onclick=()=>{ commitOutcome('ryukyoku',{}); nextKyoku(); simpleModal.style.display='none'; };
+      b2.onclick=()=>{ commitOutcome('ryukyoku',{}); renchan(); simpleModal.style.display='none'; };
+      b3.onclick=()=>{ commitOutcome('ryukyoku',{}); /* 本場+1 & 親流れ */ renchan(); nextKyokuKeepHonba(); simpleModal.style.display='none'; };
+      simpleActions.appendChild(b1); simpleActions.appendChild(b2); simpleActions.appendChild(b3);
+    }
+    if(simpleModal){ simpleModal.style.display='flex'; } void simpleModal.offsetHeight;
+    if(document.activeElement) try{document.activeElement.blur();}catch(e){}
+  }
+  if(simpleClose){ simpleClose.addEventListener('click', ()=>{ simpleModal.style.display='none'; }); }
+
+
+  // ===== アクション
+  function commitOutcome(kind, extra){
+    const before = { total:state.total, wins:state.wins, tsumo:state.tsumo, hojuu:state.hojuu, miss:state.miss, riichi:state.riichi, furo:state.furo, sumPts:state.sumPts, sumHan:state.sumHan };
+    let desc='';
+    const round = `【${roundLabel()}】`;
+    const memo  = extra && extra.note ? `｜${extra.note}` : '';
+    if(kind==='tsumo'){ state.total++; state.wins++; state.tsumo++; state.sumPts+=extra.pts; state.sumHan+=extra.han; desc=`${round}ツモ - ${extra.pts}点 / ${extra.han}翻 ${extra.oya?'(親)':'(子)'}${memo}`; }
+    else if(kind==='ron'){ state.total++; state.wins++; state.sumPts+=extra.pts; state.sumHan+=extra.han; desc=`${round}ロン - ${extra.pts}点 / ${extra.han}翻 ${extra.oya?'(親)':'(子)'}${memo}`; }
+    else if(kind==='hojuu-shobu'){ state.total++; state.hojuu++; desc=`${round}放銃（勝負） - ${extra.pts||0}点 / ${extra.han||0}翻${memo}`; }
+    else if(kind==='hojuu-miss'){ state.total++; state.hojuu++; state.miss++; desc=`${round}放銃（ミス） - ${extra.pts||0}点 / ${extra.han||0}翻${memo}`; }
+    else if(kind==='tajatsumo'){ state.total++; desc=`${round}他家 和了`; }
+    else if(kind==='ryukyoku'){ state.total++; desc=`${round}流局`; }
+    else if(kind==='riichi'){ state.riichi++; desc=`${round}リーチ`; }
+    else if(kind==='furo'){ state.furo++; desc=`${round}副露`; }
+    renderKPI(); if(desc) pushLog(desc);
+    state.actions.push({type:'outcome', before, beforeRound:{bakaze:bakazeSelect.value, kyoku:kyokuSelect.value, honba:honbaSelect.value}, logged: !!desc});
+  }
+
+  function undo(){
+    const last = state.actions.pop();
+    if(!last) return;
+    if(last.logged && window.__LOG__){ window.__LOG__.pop(); }
+    if(last.type==='outcome'){
+      Object.assign(state, last.before);
+      renderKPI();
+      if(last.beforeRound){ bakazeSelect.value=last.beforeRound.bakaze; kyokuSelect.value=last.beforeRound.kyoku; honbaSelect.value=last.beforeRound.honba; }
+    } else if(last.type==='end'){
+      const arr = loadEnds();
+      const idx = arr.findIndex(x=>x.ts===last.ts);
+      if(idx>-1){ arr.splice(idx,1); window.__ALLOW_SAVE__ = true; saveEnds(arr); window.__ALLOW_SAVE__ = false; }
+      renderSummary();
+      if(last.beforeRound){
+        bakazeSelect.value=last.beforeRound.bakaze;
+        kyokuSelect.value=last.beforeRound.kyoku;
+        honbaSelect.value=last.beforeRound.honba;
+      
+      // Restore KPI counters from snapshot if present
+      if(last.beforeKpi){ Object.assign(state, Object.assign(state, last.beforeKpi)); renderKPI(); }}
+    }
+  }
+  document.getElementById('btn-cancel').onclick=undo;
+
+  // ===== リセット
+  const resetModal=document.getElementById('confirm-reset');
+  const resetYes=document.getElementById('reset-yes');
+  const resetNo=document.getElementById('reset-no');
+  document.getElementById('btn-reset').onclick=()=>{resetModal.style.display='flex';};
+  document.getElementById('reset-close').onclick=()=>{resetModal.style.display='none';};
+  resetNo.onclick=()=>{resetModal.style.display='none';};
+
+  function resetAll(){
+    state.total=0;state.wins=0;state.tsumo=0;state.hojuu=0;state.miss=0;state.riichi=0;state.furo=0;state.sumPts=0;state.sumHan=0;state.actions=[];
+    document.getElementById('log').innerHTML='';
+    // Also clear history buffer to avoid ghost reappearing logs
+    if(window.__LOG__){ window.__LOG__.buffer.length = 0; window.__LOG__.render(); }
+    pendingAction=null;
+    // セッション保存（タブ内のみ保持）をリセット
+    sessionStorage.removeItem('mahjong-ends-v1');
+    renderKPI();
+    renderSummary();
+    // カウンター位置も初期化
+    bakazeSelect.value='東'; kyokuSelect.value='1'; honbaSelect.value='0';
+  }
+  resetYes.onclick=()=>{ resetModal.style.display='none'; resetAll(); };
+
+  // ===== 終局（点数＆順位＋飛び）
+  const endModal=document.getElementById('m-end');
+  const endPts=document.getElementById('end-pts');
+  const endPlace=document.getElementById('end-place');
+  const tobiToggle=document.getElementById('toggle-tobi');
+  let tobi=false; tobiToggle.addEventListener('click',()=>{ tobi=!tobi; tobiToggle.classList.toggle('active',tobi); });
+
+  const STORE='mahjong-ends-v1';
+  const storage=(()=>{ try{ sessionStorage.setItem('__t','1'); sessionStorage.removeItem('__t'); return sessionStorage; }catch(e){ return {getItem:()=>null,setItem:()=>{},removeItem:()=>{}} }})();
+  const loadEnds=()=>{ try{ return JSON.parse(storage.getItem(STORE)||'[]'); }catch(e){ return []; } };
+  const saveEnds=(arr)=>{ try{ storage.setItem(STORE, JSON.stringify(arr)); }catch(e){} };
+
+  function renderSummary(){
+    const list = loadEnds();
+    const n=list.length;
+    const sum=list.reduce((a,b)=>a+(Number(b.points)||0),0);
+    const cnt=[0,0,0,0]; let tobiCnt=0; let placeSum=0;
+    list.forEach(it=>{ const p=Number(it.place)||0; if(p>=1&&p<=4) cnt[p-1]++; if(it.tobi) tobiCnt++; placeSum+=p||0; });
+    const pct=(x)=> n? ((x*100/n).toFixed(1)+'%') : '0.0%';
+    document.getElementById('s-sum').textContent=sum;
+    document.getElementById('s-count').textContent=n;
+    document.getElementById('s-avg').textContent= n? (placeSum/n).toFixed(2) : '-';
+    document.getElementById('s-rentai').textContent=pct(cnt[0]+cnt[1]);
+    document.getElementById('s-r1').textContent=pct(cnt[0]);
+    document.getElementById('s-r2').textContent=pct(cnt[1]);
+    document.getElementById('s-r3').textContent=pct(cnt[2]);
+    document.getElementById('s-r4').textContent=pct(cnt[3]);
+    document.getElementById('s-tobi').textContent=pct(tobiCnt);
+  }
+
+  document.getElementById('btn-end').onclick=()=>{ endValue=0; updateEndDisplay(); endPlace.value='1'; tobi=false; tobiToggle.classList.remove('active'); endModal.style.display='flex'; };
+  document.getElementById('m-end-close').onclick=()=>{ endModal.style.display='none'; renderKPI(); };
+document.getElementById('m-end-ok').onclick=()=>{
+    const val = parseInt(String(endValue),10);
+    const place = parseInt(endPlace.value)||1;
+    const beforeRound={bakaze: bakazeSelect.value, kyoku: kyokuSelect.value, honba: honbaSelect.value};
+    const beforeKpi={ total:state.total, wins:state.wins, tsumo:state.tsumo, hojuu:state.hojuu, miss:state.miss, riichi:state.riichi, furo:state.furo, sumPts:state.sumPts, sumHan:state.sumHan };
+    const ts = Date.now();
+    const arr = loadEnds();
+    arr.unshift({ts, points: (isNaN(val)?0:val), place, tobi});
+    window.__ALLOW_SAVE__ = true; saveEnds(arr); window.__ALLOW_SAVE__ = false;
+    renderSummary();
+    pushLog(`【終局：${isNaN(val)?0:val}点、${place}位】`);
+    state.actions.push({type:'end', ts, logged:true, beforeRound, beforeKpi});
+    bakazeSelect.value='東';bakazeSelect.value='東'; kyokuSelect.value='1'; honbaSelect.value='0';
+    endModal.style.display='none'; renderKPI(); };
+// === 終局点数（ボタン式） ===
+  let endValue = 0;
+  const endDisplay = document.getElementById('end-score-display');
+  function updateEndDisplay(){ if(endDisplay) endDisplay.textContent = String(endValue); }
+  const bPlus10 = document.getElementById('end-plus10');
+  const bPlus1  = document.getElementById('end-plus1');
+  const bMinus1 = document.getElementById('end-minus1');
+  const bMinus10= document.getElementById('end-minus10');
+  if(bPlus10) bPlus10.onclick = ()=>{ endValue += 10; updateEndDisplay(); };
+  if(bPlus1)  bPlus1.onclick  = ()=>{ endValue += 1;  updateEndDisplay(); };
+  if(bMinus1) bMinus1.onclick = ()=>{ endValue -= 1;  updateEndDisplay(); };
+  if(bMinus10)bMinus10.onclick= ()=>{ endValue -= 10; updateEndDisplay(); };
+
+  // 個別ボタンの紐付け
+  document.getElementById('btn-tsumo').onclick=()=>openScore('tsumo');
+  document.getElementById('btn-ron').onclick=()=>openScore('ron');
+  document.getElementById('btn-houjuu-shobu').onclick=()=>openScore('hojuu-shobu');
+  document.getElementById('btn-houjuu-miss').onclick=()=>openScore('hojuu-miss');
+  document.getElementById('btn-riichi').onclick=()=>commitOutcome('riichi',{});
+  document.getElementById('btn-furo').onclick=()=>commitOutcome('furo',{});
+  document.getElementById('btn-tajatsumo').onclick=()=>openSimple('tajatsumo');
+  document.getElementById('btn-ryukyoku').onclick=()=>openSimple('ryukyoku');
+
+  // クリック委譲（フォールバック）
+  document.addEventListener('click',(e)=>{
+    const b=e.target.closest('button');
+    if(!b) return;
+    if(b.id==='btn-tsumo') openScore('tsumo');
+    if(b.id==='btn-ron') openScore('ron');
+    if(b.id==='btn-houjuu-shobu') openScore('hojuu-shobu');
+    if(b.id==='btn-houjuu-miss') openScore('hojuu-miss');
+  });
+
+  // 初期描画
+  renderKPI();
+  renderSummary();
+
+// --- 履歴：4行プレビュー → 全件モーダル ---
+// 履歴：インライン展開/折りたたみ ＋ コピー機能
+(function(){
+  const preview = document.querySelector('.log');
+  const toggle = document.getElementById('btn-history-full');
+  const copyBtn = document.getElementById('btn-copy-history');
+  if(preview && toggle){
+    // initial state: collapsed
+    toggle.addEventListener('click', function(e){
+      e.preventDefault();
+      const isCollapsed = preview.classList.contains('collapsed');
+      preview.classList.toggle('collapsed', !isCollapsed);
+      preview.classList.toggle('expanded', isCollapsed);
+      toggle.textContent = isCollapsed ? '全履歴を閉じる' : '全履歴を見る';
+      if(isCollapsed){
+        // scroll to reveal fully expanded history area
+        setTimeout(()=>{ preview.scrollIntoView({behavior:'smooth', block:'start'}); }, 0);
+      }
+    });
+  }
+  if(copyBtn && preview){
+    copyBtn.addEventListener('click', function(){
+      const text = preview.innerText;
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(()=>{
+          copyBtn.textContent = 'コピーしました';
+          setTimeout(()=>copyBtn.textContent='全履歴コピー', 1200);
+        }).catch(()=> alert('コピーに失敗しました。'));
+      } else {
+        // fallback for older browsers
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try{ document.execCommand('copy'); copyBtn.textContent = 'コピーしました';
+             setTimeout(()=>copyBtn.textContent='全履歴コピー', 1200);
+        }catch(err){ alert('コピーに失敗しました。'); }
+        document.body.removeChild(ta);
+      }
+    });
+  }
+})();
+
+
+// ===== 軽量化：履歴はバッファ管理して必要な分だけ描画 =====
+(function(){
+  const container = document.querySelector('.log');
+  const logEl = document.getElementById('log');
+  if(!logEl || !container) return;
+
+  // 既存のDOMから初期バッファを構築
+  let logBuffer = Array.from(logEl.querySelectorAll('li')).map(li=>li.textContent);
+  let logExpanded = false; // false=4件のみ, true=全件
+
+  function renderPreview(){
+    logEl.innerHTML='';
+    const start=Math.max(0, logBuffer.length-4);
+    const slice = logBuffer.slice(start).reverse();
+    for(const t of slice){ const li=document.createElement('li'); li.textContent=t; logEl.appendChild(li); }
+    container.classList.add('collapsed'); container.classList.remove('expanded');
+  }
+  function renderFull(){
+    logEl.innerHTML='';
+    for(const t of logBuffer.slice().reverse()){ const li=document.createElement('li'); li.textContent=t; logEl.appendChild(li); }
+    container.classList.add('expanded'); container.classList.remove('collapsed');
+  }
+
+  // 既存の pushLog を置き換え（後勝ち）
+  window.pushLog = function(text){
+    logBuffer.push(text);
+    if(!logExpanded){ renderPreview(); }
+  };
+
+  // トグル：「全履歴を見る／閉じる」
+  const toggle = document.getElementById('btn-history-full');
+  if(toggle){
+    toggle.addEventListener('click', function(){
+      logExpanded = !logExpanded;
+      if(logExpanded){ renderFull(); toggle.textContent = '全履歴を閉じる'; }
+      else { renderPreview(); toggle.textContent = '全履歴を見る'; }
+    });
+  }
+
+  // コピー：logBufferを確実にコピー
+  const copyBtn = document.getElementById('btn-copy-history');
+  if(copyBtn){
+    copyBtn.addEventListener('click', function(){
+      const text = logBuffer.join('\n');
+      const done = ()=>{ copyBtn.textContent='コピーしました'; setTimeout(()=>copyBtn.textContent='全履歴コピー', 1200); };
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(done).catch(()=>{ alert('コピーに失敗しました'); });
+      }else{
+        const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta);
+        ta.select(); try{ document.execCommand('copy'); done(); } finally { document.body.removeChild(ta); }
+      }
+    });
+  }
+
+  // 初期描画を整える
+  renderPreview();
+
+  // Expose buffer/controller for other parts (undo, modal copy, etc.)
+  window.__LOG__ = {
+    get buffer(){ return logBuffer; },
+    get expanded(){ return logExpanded; },
+    render: function(){ logExpanded ? renderFull() : renderPreview(); },
+    push: function(text){ logBuffer.push(text); this.render(); },
+    pop: function(){
+      if(logBuffer.length>0){ logBuffer.pop(); this.render(); }
+    },
+    copyText: function(){ return logBuffer.join('\n'); }
+  };
+
+  // Modal copy button (if present): copy full buffer
+  const copyBtnModal = document.getElementById('btn-copy-history-modal');
+  if(copyBtnModal){
+    copyBtnModal.addEventListener('click', function(){
+      const text = window.__LOG__ ? window.__LOG__.copyText() : (logEl.innerText || '');
+      const done = ()=>{ copyBtnModal.textContent='コピーしました'; setTimeout(()=>copyBtnModal.textContent='全履歴コピー', 1200); };
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(done).catch(()=>{ alert('コピーに失敗しました'); });
+      }else{
+        const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta);
+        ta.select(); try{ document.execCommand('copy'); done(); } finally { document.body.removeChild(ta); }
+      }
+    });
+  }
+
+})();
+
+// ===== セーブの間引き：終局保存時だけ storage に書き込む =====
+(function(){
+  try{
+    // storage は既存のラッパ（sessionStorageベース）を想定
+    if(typeof storage==='object' && storage && typeof storage.setItem==='function'){
+      const _orig = storage.setItem.bind(storage);
+      window.__ALLOW_SAVE__ = false;
+      storage.setItem = function(k,v){
+        if(window.__ALLOW_SAVE__){ try{ _orig(k,v); } finally { window.__ALLOW_SAVE__ = false; } }
+        // それ以外のタイミングは保存しない（間引き）
+      };
+      // 終局モーダルの保存ボタンでフラグを立てる
+      const endOk = document.getElementById('m-end-ok');
+      if(endOk){
+        endOk.addEventListener('click', function(){
+          window.__ALLOW_SAVE__ = true;
+          setTimeout(()=>{ window.__ALLOW_SAVE__ = false; }, 1000);
+        });
+      }
+    }
+  }catch(e){}
+})();
+
+</script>
+
+<!-- 履歴モーダル -->
+<div class="modal" id="m-history">
+  <div class="panel">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <label>履歴（全件）</label><button class="btn" id="btn-copy-history-modal" style="margin-left:10px;flex:0 0 auto;min-width:auto;padding:6px 10px">全履歴コピー</button>
+      <button class="btn" id="close-history" style="flex:0 0 auto;min-width:auto;padding:6px 10px">閉じる</button>
+    </div>
+    <div id="history-full" style="margin-top:10px; max-height:60vh; overflow:auto; border:1px solid #e5e7eb; border-radius:10px; padding:10px; background:#fff"></div>
+  </div>
+</div>
+
+
+
+    
+  <!-- シンプル進行モーダル（他家和了／流局） -->
+  <div class="modal" id="m-simple-progress">
+    <div class="panel">
+      <button class="close-pill" id="m-simple-close">×</button>
+      <h2 id="m-simple-title" style="margin:0 0 8px;font-size:18px">進行</h2>
+      <div class="actions" id="m-simple-actions">
+        <!-- 動的に「次局」「連荘」または「次局」「連荘」「本場継続流れ」を生成 -->
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
